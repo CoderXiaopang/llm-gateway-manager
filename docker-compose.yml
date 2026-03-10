@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  # LiteLLM 服务
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    container_name: llm-gateway-litellm
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./litellm/litellm_config.yaml:/app/config.yaml
+      - litellm-data:/app/data
+    environment:
+      - DATABASE_URL=sqlite:////app/data/litellm.db
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    restart: unless-stopped
+    networks:
+      - llm-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # 后端 API 服务
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: llm-gateway-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./litellm:/app/litellm
+    environment:
+      - LITELLM_URL=http://litellm:4000
+      - CONFIG_PATH=/app/litellm/litellm_config.yaml
+      - DB_PATH=/app/litellm/litellm.db
+      - CORS_ORIGINS=http://localhost:3001,http://localhost:3000,http://localhost:3003
+    depends_on:
+      litellm:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - llm-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # 前端服务
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: llm-gateway-frontend
+    ports:
+      - "3001:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - llm-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  llm-network:
+    driver: bridge
+
+volumes:
+  litellm-data:

@@ -1,0 +1,62 @@
+version: '3.8'
+
+services:
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    container_name: litellm-gateway
+    ports:
+      - "4000:4000"
+    volumes:
+      - ../litellm:/app/litellm
+    environment:
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
+      - DATABASE_URL=${LITELLM_DATABASE_URL}
+      - STORE_MODEL_IN_DB=true
+    command: --config /app/litellm/litellm_config.yaml --port 4000 --num_workers 4
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  backend:
+    build:
+      context: ..
+      dockerfile: config/Dockerfile.backend
+    container_name: llm-gateway-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../src/backend:/app/src/backend
+      - ../litellm:/app/litellm
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT}
+      - DATABASE_URL=${DATABASE_URL}
+      - LITELLM_HOST=litellm
+      - LITELLM_PORT=4000
+      - CORS_ORIGINS=${CORS_ORIGINS}
+    depends_on:
+      - litellm
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  frontend:
+    build:
+      context: ../src/frontend
+      dockerfile: ../../config/Dockerfile.frontend
+    container_name: llm-gateway-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:8000
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  litellm_data:
